@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Global access gate for the public Libérons app.
 /// Restriction is monitored independently from the normal UI so an Owner action
@@ -6,6 +7,7 @@ import SwiftUI
 struct PublicAccessRootView: View {
     @StateObject private var auth = AuthStore()
     @StateObject private var language = LanguageStore()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showProtectedFiles = false
 
     var body: some View {
@@ -41,5 +43,23 @@ struct PublicAccessRootView: View {
                     }
             }
         }
+        .background {
+            if auth.isAuthenticated { ActivityTouchAnchor().allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .onChange(of: scenePhase, initial: true) { _, _ in updateForeground() }
+        .onChange(of: auth.session?.user.id, initial: true) { _, _ in updateForeground() }
     }
+
+    private func updateForeground() {
+        if scenePhase == .active, let userID = auth.session?.user.id {
+            PresenceService.shared.start(for: userID)
+        } else {
+            PresenceService.shared.stop()
+        }
+    }
+}
+
+private struct ActivityTouchAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> LiberonsActivityAnchor { LiberonsActivityAnchor() }
+    func updateUIView(_ uiView: LiberonsActivityAnchor, context: Context) {}
 }

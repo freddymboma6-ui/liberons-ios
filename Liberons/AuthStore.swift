@@ -267,11 +267,15 @@ final class AuthStore: ObservableObject {
     }
 
     func signOut() async {
+        await PresenceService.shared.stopBeforeSignOut()
         restrictionRealtimeTask?.cancel(); restrictionRealtimeTask = nil
         do {
             try await SupabaseService.client.auth.signOut()
             session = nil; isRestricted = false; freeTierEligible = nil; appAttestVerified = nil; infoMessage = nil; clearPendingConfirmation()
-        } catch { errorMessage = friendlyAuthError(error) }
+        } catch {
+            errorMessage = friendlyAuthError(error)
+            PresenceService.shared.start(for: session?.user.id)
+        }
     }
 
     private func friendlyAuthError(_ error: Error) -> String {
