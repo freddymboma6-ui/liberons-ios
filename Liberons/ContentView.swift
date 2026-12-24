@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 import Photos
 import Supabase
@@ -45,9 +46,19 @@ private final class ForegroundPresenceReporter: ObservableObject {
         let p_seq: Int
         let p_event: String
         let p_platform = "ios"
+        let p_device_key: String
+        let p_device_type: String
     }
     private var foregroundID: UUID?
     private var sequence = 0
+    private var deviceType: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    private var deviceKey: String {
+        let key = "liberons.presence.device-key"
+        if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty { return existing }
+        let created = UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString
+        UserDefaults.standard.set(created, forKey: key)
+        return created
+    }
 
     func run() async {
         await close()
@@ -55,9 +66,10 @@ private final class ForegroundPresenceReporter: ObservableObject {
         let id = UUID()
         foregroundID = id
         sequence = 0
+        Task { await registerDeviceDetails(for: id) }
         while !Task.isCancelled && foregroundID == id {
             sequence += 1
-            await send(.init(p_foreground_id: id, p_seq: sequence, p_event: "heartbeat"))
+            await send(.init(p_foreground_id: id, p_seq: sequence, p_event: "heartbeat", p_device_key: deviceKey, p_device_type: deviceType))
             do { try await Task.sleep(for: .seconds(15)) } catch { break }
         }
         if foregroundID == id { await close() }
@@ -66,15 +78,36 @@ private final class ForegroundPresenceReporter: ObservableObject {
     func close() async {
         guard let id = foregroundID else { return }
         sequence += 1
-        let event = Event(p_foreground_id: id, p_seq: sequence, p_event: "close")
+        let event = Event(p_foreground_id: id, p_seq: sequence, p_event: "close", p_device_key: deviceKey, p_device_type: deviceType)
         foregroundID = nil
         // Use a separate task because the scene's heartbeat task may already be cancelled.
         await Task { await send(event) }.value
     }
 
+    private struct DeviceDetails: Encodable, Sendable {
+        let device_key: String
+        let device_name: String
+        let device_type: String
+        let platform = "iOS"
+        let app_version: String
+        let os_version: String
+    }
+    private struct DeviceResponse: Decodable { let ok: Bool }
+    private func registerDeviceDetails(for id: UUID) async {
+        guard foregroundID == id, UIApplication.shared.applicationState == .active else { return }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let payload = DeviceDetails(device_key: deviceKey, device_name: UIDevice.current.name,
+            device_type: deviceType, app_version: build.isEmpty ? version : "\(version) (\(build))",
+            os_version: "iOS \(UIDevice.current.systemVersion)")
+        do {
+            let _: DeviceResponse = try await SupabaseService.client.functions.invoke("account-presence", options: FunctionInvokeOptions(body: payload))
+        } catch { /* Optional account metadata must not interrupt the app. */ }
+    }
+
     private func send(_ event: Event) async {
         do {
-            _ = try await SupabaseService.client.rpc("liberons_record_foreground_v2", params: event).execute()
+            _ = try await SupabaseService.client.rpc("liberons_record_foreground_v3", params: event).execute()
         } catch {
             // Presence is ancillary; it must never block sign-in, backup, or browsing.
         }
