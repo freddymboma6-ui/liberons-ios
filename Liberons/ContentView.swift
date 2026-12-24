@@ -44,6 +44,7 @@ private final class ForegroundPresenceReporter: ObservableObject {
         let p_foreground_id: UUID
         let p_seq: Int
         let p_event: String
+        let p_platform = "ios"
     }
     private var foregroundID: UUID?
     private var sequence = 0
@@ -73,7 +74,7 @@ private final class ForegroundPresenceReporter: ObservableObject {
 
     private func send(_ event: Event) async {
         do {
-            _ = try await SupabaseService.client.rpc("liberons_record_foreground", params: event).execute()
+            _ = try await SupabaseService.client.rpc("liberons_record_foreground_v2", params: event).execute()
         } catch {
             // Presence is ancillary; it must never block sign-in, backup, or browsing.
         }
