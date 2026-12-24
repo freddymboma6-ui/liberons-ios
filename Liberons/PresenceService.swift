@@ -76,7 +76,7 @@ final class PresenceService {
     private func next(_ kind: String) -> Event? {
         guard let foregroundID, let userID else { return nil }
         sequence += 1
-        return Event(p_foreground_id: foregroundID, p_seq: sequence, p_event: kind, userID: userID)
+        return Event(p_foreground_id: foregroundID, p_seq: sequence, p_event: kind, p_device_key: persistentDeviceKey(), p_device_type: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone", userID: userID)
     }
 
     private func send(_ event: Event) async {
@@ -85,7 +85,7 @@ final class PresenceService {
         if event.p_event != "close" {
             guard event.p_foreground_id == foregroundID, UIApplication.shared.applicationState == .active else { return }
         }
-        _ = try? await SupabaseService.client.rpc("liberons_record_foreground_v2", params: event).execute()
+        _ = try? await SupabaseService.client.rpc("liberons_record_foreground_v3", params: event).execute()
     }
 
     private func registerDeviceDetails(for userID: UUID) async {
@@ -129,10 +129,12 @@ final class PresenceService {
         let p_seq: Int64
         let p_event: String
         let p_platform = "ios"
+        let p_device_key: String
+        let p_device_type: String
         let userID: UUID
 
         enum CodingKeys: String, CodingKey {
-            case p_foreground_id, p_seq, p_event, p_platform
+            case p_foreground_id, p_seq, p_event, p_platform, p_device_key, p_device_type
         }
     }
 }
