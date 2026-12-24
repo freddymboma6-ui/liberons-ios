@@ -35,7 +35,54 @@ private struct SignInView: View {
     }
 }
 
+
+// A short server-timed lease exists only while the authenticated scene is active.
+// The sequence and new id per activation protect against reordered close/heartbeat requests.
+@MainActor
+private final class ForegroundPresenceReporter: ObservableObject {
+    private struct Event: Encodable, Sendable {
+        let p_foreground_id: UUID
+        let p_seq: Int
+        let p_event: String
+    }
+    private var foregroundID: UUID?
+    private var sequence = 0
+
+    func run() async {
+        await close()
+        guard !Task.isCancelled else { return }
+        let id = UUID()
+        foregroundID = id
+        sequence = 0
+        while !Task.isCancelled && foregroundID == id {
+            sequence += 1
+            await send(.init(p_foreground_id: id, p_seq: sequence, p_event: "heartbeat"))
+            do { try await Task.sleep(for: .seconds(15)) } catch { break }
+        }
+        if foregroundID == id { await close() }
+    }
+
+    func close() async {
+        guard let id = foregroundID else { return }
+        sequence += 1
+        let event = Event(p_foreground_id: id, p_seq: sequence, p_event: "close")
+        foregroundID = nil
+        // Use a separate task because the scene's heartbeat task may already be cancelled.
+        await Task { await send(event) }.value
+    }
+
+    private func send(_ event: Event) async {
+        do {
+            _ = try await SupabaseService.client.rpc("liberons_record_foreground", params: event).execute()
+        } catch {
+            // Presence is ancillary; it must never block sign-in, backup, or browsing.
+        }
+    }
+}
+
 private struct MainAppView: View {
+    @Environment(\.scenePhase) private var presenceScenePhase
+    @StateObject private var presenceReporter = ForegroundPresenceReporter()
     @Environment(\.requestReview) private var requestReview
     @AppStorage("liberons.review.launchCount") private var reviewLaunchCount = 0
     @AppStorage("liberons.review.lastPromptAt") private var lastReviewPromptAt = 0.0
@@ -55,7 +102,12 @@ private struct MainAppView: View {
         CloudLibraryView(language: language).tabItem { Label(language.text("Library", "Bibliothèque"), systemImage: "photo.on.rectangle.angled") }
         AccountView(auth: auth, language: language).tabItem { Label(language.text("Account", "Compte"), systemImage: "person.crop.circle.fill") }
     }.task { await analyzer.refreshIfNeeded() }
-     .onAppear { considerReview() } }
+     .onAppear { considerReview() }
+     .task(id: presenceScenePhase) {
+        if presenceScenePhase == .active { await presenceReporter.run() }
+        else { await presenceReporter.close() }
+     }
+     .onDisappear { Task { await presenceReporter.close() } } }
 }
 
 private struct DashboardView: View {
