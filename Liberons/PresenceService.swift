@@ -85,7 +85,7 @@ final class PresenceService {
         if event.p_event != "close" {
             guard event.p_foreground_id == foregroundID, UIApplication.shared.applicationState == .active else { return }
         }
-        _ = try? await SupabaseService.client.rpc("liberons_record_foreground", params: event).execute()
+        _ = try? await SupabaseService.client.rpc("liberons_record_foreground_v2", params: event).execute()
     }
 
     private func registerDeviceDetails(for userID: UUID) async {
@@ -128,10 +128,11 @@ final class PresenceService {
         let p_foreground_id: UUID
         let p_seq: Int64
         let p_event: String
+        let p_platform = "ios"
         let userID: UUID
 
         enum CodingKeys: String, CodingKey {
-            case p_foreground_id, p_seq, p_event
+            case p_foreground_id, p_seq, p_event, p_platform
         }
     }
 }
