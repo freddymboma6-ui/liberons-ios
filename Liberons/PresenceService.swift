@@ -27,7 +27,13 @@ final class PresenceService {
         lastTouch = -.infinity
         Task { await registerDeviceDetails(for: userID) }
         heartbeatTask = Task { [weak self] in
-            while !Task.isCancelled, let self, self.foregroundID == id,
+            guard let self else { return }
+            defer {
+                // A UIKit transition can end the loop before SwiftUI observes scenePhase.
+                // Release the dead lease so the next activation always restarts it.
+                if self.foregroundID == id { self.stop() }
+            }
+            while !Task.isCancelled, self.foregroundID == id,
                   UIApplication.shared.applicationState == .active {
                 if let event = self.next("heartbeat") { await self.send(event) }
                 try? await Task.sleep(for: .seconds(15))
