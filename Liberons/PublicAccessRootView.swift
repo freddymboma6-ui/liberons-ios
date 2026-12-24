@@ -48,6 +48,12 @@ struct PublicAccessRootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, _ in updateForeground() }
         .onChange(of: auth.session?.user.id, initial: true) { _, _ in updateForeground() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            PresenceService.shared.start(for: auth.session?.user.id)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            PresenceService.shared.stop()
+        }
     }
 
     private func updateForeground() {
